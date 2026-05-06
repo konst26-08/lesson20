@@ -1,0 +1,76 @@
+npm run test
+
+> stepup-web-mvp@0.1.0 test
+> vitest run
+
+
+ RUN  v2.1.9 C:/Users/belousov/Desktop/домашка для ИИ обучения/Live отладка Backend'а  ДЗ/lesson16
+
+stdout | src/server/api.integration.test.js > GET /api/products/:id > returns 400 BAD_REQUEST for invalid id
+{"ts":"2026-05-06T17:54:30.084Z","level":"info","message":"Invalid product id.","method":"GET","path":"/api/products/not-a-number"}
+
+stdout | src/server/api.integration.test.js > GET /api/products/:id > returns 404 NOT_FOUND for missing id
+{"ts":"2026-05-06T17:54:30.147Z","level":"info","message":"Product not found.","method":"GET","path":"/api/products/99999"}
+
+stdout | src/server/createServer.test.js > REST API /api/products > updates and deletes product
+{"ts":"2026-05-06T17:54:30.102Z","level":"info","message":"Product not found.","method":"GET","path":"/api/products/3"}
+
+stdout | src/server/createServer.test.js > REST API /api/products > returns validation error with code for invalid register payload
+{"ts":"2026-05-06T17:54:30.167Z","level":"info","message":"Validation failed","method":"POST","path":"/api/auth/register","details":["Field 'email' is required and must be a valid email.","Field 'password' is required and must contain at least 8 characters."]}
+
+stdout | src/server/api.integration.test.js > POST /api/auth/register > returns 409 CONFLICT for duplicate email
+{"ts":"2026-05-06T17:54:30.398Z","level":"info","message":"User with this email already exists.","method":"POST","path":"/api/auth/register"}
+
+stdout | src/server/createServer.test.js > REST API /api/products > blocks write operation for non-admin users
+{"ts":"2026-05-06T17:54:30.467Z","level":"warn","message":"Forbidden: insufficient permissions.","method":"POST","path":"/api/products","code":"FORBIDDEN"}
+
+stdout | src/server/api.integration.test.js > POST /api/auth/login > returns 401 for wrong password
+{"ts":"2026-05-06T17:54:30.513Z","level":"warn","message":"Invalid email or password.","method":"POST","path":"/api/auth/login","code":"UNAUTHORIZED"}
+
+stdout | src/server/api.integration.test.js > POST /api/auth/login > returns 401 for unknown email
+{"ts":"2026-05-06T17:54:30.574Z","level":"warn","message":"Invalid email or password.","method":"POST","path":"/api/auth/login","code":"UNAUTHORIZED"}
+
+stdout | src/server/api.integration.test.js > POST /api/auth/login > returns 422 for invalid payload
+{"ts":"2026-05-06T17:54:30.632Z","level":"info","message":"Validation failed","method":"POST","path":"/api/auth/login","details":["Field 'email' is required and must be a valid email.","Field 'password' is required."]}
+
+stdout | src/server/api.integration.test.js > GET /api/auth/me > returns 401 without Authorization
+{"ts":"2026-05-06T17:54:30.691Z","level":"warn","message":"Authentication required.","method":"GET","path":"/api/auth/me","code":"UNAUTHORIZED"}
+
+stdout | src/server/api.integration.test.js > GET /api/auth/me > returns 401 for malformed Bearer token
+{"ts":"2026-05-06T17:54:30.749Z","level":"warn","message":"Invalid auth token.","method":"GET","path":"/api/auth/me","code":"UNAUTHORIZED"}
+
+stdout | src/server/api.integration.test.js > POST /api/products (admin) > returns 401 without token
+{"ts":"2026-05-06T17:54:30.920Z","level":"warn","message":"Authentication required.","method":"POST","path":"/api/products","code":"UNAUTHORIZED"}
+
+stdout | src/server/api.integration.test.js > POST /api/products (admin) > returns 422 for invalid body
+{"ts":"2026-05-06T17:54:31.035Z","level":"info","message":"Validation failed","method":"POST","path":"/api/products","details":["Field 'name' is required and must be a non-empty string.","Field 'price' is required and must be a non-negative number.","Field 'sport' is required and must be a non-empty string.","Field 'brand' is required and must be a non-empty string."]}
+
+stdout | src/server/api.integration.test.js > PUT /api/products/:id (admin) > returns 404 when product missing
+{"ts":"2026-05-06T17:54:31.150Z","level":"info","message":"Product not found.","method":"PUT","path":"/api/products/99999"}
+
+stdout | src/server/api.integration.test.js > PUT /api/products/:id (admin) > returns 400 for invalid id
+{"ts":"2026-05-06T17:54:31.265Z","level":"info","message":"Invalid product id.","method":"PUT","path":"/api/products/abc"}
+
+stdout | src/server/api.integration.test.js > DELETE /api/products/:id (admin) > returns 404 when product missing
+{"ts":"2026-05-06T17:54:31.384Z","level":"info","message":"Product not found.","method":"DELETE","path":"/api/products/99999"}
+
+stdout | src/server/api.integration.test.js > Unknown routes > returns 404 NOT_FOUND
+{"ts":"2026-05-06T17:54:31.442Z","level":"info","message":"Route not found.","method":"GET","path":"/api/does-not-exist"}
+
+stdout | src/server/api.integration.test.js > Invalid JSON body > returns 400 INVALID_JSON
+{"ts":"2026-05-06T17:54:31.502Z","level":"warn","message":"Invalid JSON body","method":"POST","path":"/api/auth/login"}
+
+stdout | src/server/api.integration.test.js > CORS policy > returns 403 CORS_FORBIDDEN for disallowed Origin
+{"ts":"2026-05-06T17:54:31.562Z","level":"warn","message":"CORS blocked","method":"GET","path":"/api/health","origin":"http://evil.example"}
+
+ ✓ src/ai/bugAssistant.test.js (1)
+ ✓ src/ai/consoleInterpreter.test.js (2)
+ ✓ src/server/api.integration.test.js (22) 1869ms
+ ✓ src/server/createServer.test.js (7) 833ms
+ ✓ src/utils/navigation.test.js (2)
+ ✓ src/utils/validation.test.js (2)
+
+ Test Files  6 passed (6)
+      Tests  36 passed (36)
+   Start at  00:54:28
+   Duration  3.09s (transform 146ms, setup 134ms, collect 1.10s, tests 2.74s, environment 2.57s, prepare 1.16s)
