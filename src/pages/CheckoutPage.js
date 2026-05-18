@@ -4,6 +4,8 @@ import { renderButton } from "../components/ui/Button";
 import { renderInputField } from "../components/ui/InputField";
 import { navigateTo } from "../utils/navigation";
 import { validateEmail, validatePhone, validateRequired } from "../utils/validation";
+import { createOrder } from "../api/hooks/orders.js";
+import { ApiError } from "../api/http.js";
 
 const totalSteps = 3;
 const checkoutFieldConfigs = {
@@ -73,6 +75,29 @@ function getFirstInvalidFieldKey(step, fields) {
   return "";
 }
 
+function buildOrderPayload(cart, fields) {
+  return {
+    items: cart.map((item) => ({
+      productId: Number.parseInt(item.id, 10),
+      productName: `${item.name} (${item.size})`,
+      quantity: Number.parseInt(item.quantity, 10) || 1,
+      unitPrice: Number(item.price)
+    })),
+    contacts: {
+      name: fields.name,
+      phone: fields.phone,
+      email: fields.email
+    },
+    address: {
+      city: fields.city,
+      street: fields.street,
+      house: fields.house,
+      apartment: fields.apartment,
+      zip: fields.zip
+    }
+  };
+}
+
 export function renderCheckoutPage({ store }) {
   if (!store.getState().cart.length) {
     navigateTo("/cart");
@@ -83,6 +108,7 @@ export function renderCheckoutPage({ store }) {
   }
 
   let currentStep = 1;
+  let isSubmitting = false;
   const fields = {
     name: "",
     phone: "",
@@ -137,7 +163,64 @@ export function renderCheckoutPage({ store }) {
       const confirmation = document.createElement("p");
       confirmation.className = "checkout-confirmation";
       confirmation.textContent = "Проверьте контакты и адрес доставки перед оплатой.";
-      form.append(confirmation);
+
+      const { user } = store.getState();
+      const authHint = document.createElement("p");
+      authHint.className = "checkout-auth-hint";
+      if (!user.isAuthenticated || !user.token) {
+        authHint.textContent =
+          "Для сохранения заказа войдите в аккаунт на странице «Вход».";
+      } else {
+        authHint.textContent = `Оформление для: ${user.email}`;
+      }
+
+      form.append(confirmation, authHint);
+    }
+  }
+
+  async function submitOrder() {
+    if (isSubmitting) {
+      return;
+    }
+
+    const { user, cart } = store.getState();
+    if (!user.isAuthenticated || !user.token) {
+      error.textContent = "Войдите в аккаунт, чтобы оформить заказ.";
+      return;
+    }
+
+    if (!validateStep(1, fields) || !validateStep(2, fields)) {
+      error.textContent = "Проверьте контакты и адрес доставки.";
+      return;
+    }
+
+    isSubmitting = true;
+    error.textContent = "Создание заказа…";
+
+    try {
+      const order = await createOrder(user.token, buildOrderPayload(cart, fields));
+      store.setState((current) => ({
+        ...current,
+        cart: [],
+        lastOrder: {
+          orderNumber: order.orderNumber,
+          total: order.total,
+          createdAt: order.createdAt
+        }
+      }));
+      navigateTo("/order-success");
+    } catch (submitError) {
+      isSubmitting = false;
+      if (submitError instanceof ApiError) {
+        const details = Array.isArray(submitError.body?.details)
+          ? submitError.body.details.join(" ")
+          : "";
+        error.textContent =
+          details || submitError.message || `Ошибка ${submitError.status}`;
+      } else {
+        error.textContent = "Не удалось создать заказ. Проверьте, что API запущен.";
+      }
+      syncControls();
     }
   }
 
@@ -151,6 +234,7 @@ export function renderCheckoutPage({ store }) {
         renderButton({
           text: "Назад",
           variant: "secondary",
+          disabled: isSubmitting,
           onClick: () => {
             currentStep -= 1;
             error.textContent = "";
@@ -165,6 +249,7 @@ export function renderCheckoutPage({ store }) {
       controls.append(
         renderButton({
           text: "Далее",
+          disabled: isSubmitting,
           onClick: () => {
             if (!validateStep(currentStep, fields)) {
               error.textContent = "Проверьте заполнение обязательных полей.";
@@ -186,8 +271,9 @@ export function renderCheckoutPage({ store }) {
     } else {
       controls.append(
         renderButton({
-          text: "Перейти к оплате",
-          onClick: () => navigateTo("/order-success")
+          text: isSubmitting ? "Оформление…" : "Перейти к оплате",
+          disabled: isSubmitting,
+          onClick: () => submitOrder()
         })
       );
     }

@@ -15,7 +15,7 @@ function extractBearerToken(headerValue) {
 }
 
 export function requireAuth({ jwtSecret, usersRepository }) {
-  return (request, response, next) => {
+  return async (request, response, next) => {
     const token = extractBearerToken(request.headers.authorization);
     if (!token) {
       return next(new UnauthorizedError("Authentication required."));
@@ -23,8 +23,7 @@ export function requireAuth({ jwtSecret, usersRepository }) {
 
     try {
       const payload = jwt.verify(token, jwtSecret);
-      const userId = Number.parseInt(String(payload.sub), 10);
-      const user = Number.isNaN(userId) ? null : usersRepository.findById(userId);
+      const user = await usersRepository.findById(payload.sub);
 
       if (!user) {
         return next(new UnauthorizedError("Invalid auth token."));

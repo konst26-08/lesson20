@@ -8,7 +8,7 @@ export function createInMemoryUsersRepository(initialUsers = []) {
     },
 
     findById(id) {
-      return users.find((item) => item.id === id) ?? null;
+      return users.find((item) => String(item.id) === String(id)) ?? null;
     },
 
     create(payload) {

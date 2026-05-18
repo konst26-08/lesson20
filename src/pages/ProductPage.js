@@ -140,9 +140,9 @@ function renderProductContent(container, product, store) {
         cart: [
           ...current.cart,
           {
-            id: product.id,
+            id: Number.parseInt(product.id, 10),
             name: product.name,
-            price: product.price,
+            price: Number(product.price),
             sport: product.sport,
             brand: product.brand,
             size: selectedSize,

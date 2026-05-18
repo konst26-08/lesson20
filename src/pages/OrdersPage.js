@@ -1,44 +1,88 @@
 import { createPageShell } from "../components/ui/PageShell";
 import { renderButton } from "../components/ui/Button";
+import { renderEmptyState } from "../components/ui/EmptyState";
 import { navigateTo } from "../utils/navigation";
-import { orderStatuses } from "../utils/mockData";
 import { appendWithFragment } from "../utils/dom";
+import { formatCurrency } from "../utils/formatters";
+import { fetchOrders } from "../api/hooks/orders.js";
+import { ApiError } from "../api/http.js";
 
-const demoOrders = [
-  { id: "SU-120001", date: "2026-04-19", status: orderStatuses[2], total: "12 990 ₽" },
-  { id: "SU-120002", date: "2026-04-16", status: orderStatuses[1], total: "8 990 ₽" }
-];
+function buildOrderCard(order) {
+  const card = document.createElement("article");
+  card.className = "order-card";
 
-export function renderOrdersPage() {
+  const title = document.createElement("h3");
+  title.textContent = order.orderNumber;
+
+  const info = document.createElement("p");
+  info.textContent = `${order.createdAt} • ${order.status} • ${formatCurrency(order.total)}`;
+
+  const details = renderButton({
+    text: "Детали",
+    variant: "secondary",
+    onClick: () => navigateTo(`/account/orders/${order.orderNumber}`)
+  });
+
+  card.append(title, info, details);
+  return card;
+}
+
+export function renderOrdersPage({ store }) {
   const page = createPageShell({
     title: "Мои заказы",
     description: "Список заказов с датой, статусом и суммой."
   });
 
-  const list = document.createElement("section");
-  list.className = "orders-list";
+  const root = document.createElement("section");
+  root.className = "orders-list async-page-root";
 
-  const cards = demoOrders.map((order) => {
-    const card = document.createElement("article");
-    card.className = "order-card";
+  const { user } = store.getState();
+  if (!user.isAuthenticated || !user.token) {
+    root.append(
+      renderEmptyState({
+        title: "Войдите в аккаунт, чтобы увидеть историю заказов.",
+        actionText: "Войти",
+        onAction: () => navigateTo("/login")
+      })
+    );
+    page.append(root);
+    return page;
+  }
 
-    const title = document.createElement("h3");
-    title.textContent = order.id;
+  const status = document.createElement("p");
+  status.className = "async-page-status";
+  status.textContent = "Загрузка заказов…";
+  root.append(status);
+  page.append(root);
 
-    const info = document.createElement("p");
-    info.textContent = `${order.date} • ${order.status} • ${order.total}`;
+  fetchOrders(user.token)
+    .then((orders) => {
+      root.replaceChildren();
 
-    const details = renderButton({
-      text: "Детали",
-      variant: "secondary",
-      onClick: () => navigateTo(`/account/orders/${order.id}`)
+      if (orders.length === 0) {
+        root.append(
+          renderEmptyState({
+            title: "У вас пока нет заказов.",
+            actionText: "В каталог",
+            onAction: () => navigateTo("/catalog")
+          })
+        );
+        return;
+      }
+
+      appendWithFragment(
+        root,
+        orders.map((order) => buildOrderCard(order))
+      );
+    })
+    .catch((error) => {
+      const message =
+        error instanceof ApiError
+          ? `${error.message} (${error.status})`
+          : "Не удалось загрузить заказы. Проверьте, что API запущен.";
+      status.textContent = message;
+      status.classList.add("async-page-status-error");
     });
 
-    card.append(title, info, details);
-    return card;
-  });
-  appendWithFragment(list, cards);
-
-  page.append(list);
   return page;
 }

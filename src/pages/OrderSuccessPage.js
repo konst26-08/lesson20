@@ -1,12 +1,19 @@
 import { createPageShell } from "../components/ui/PageShell";
 import { renderButton } from "../components/ui/Button";
 import { navigateTo } from "../utils/navigation";
+import { formatCurrency } from "../utils/formatters";
 
-function generateOrderId() {
-  return `SU-${Math.floor(100000 + Math.random() * 900000)}`;
-}
+export function renderOrderSuccessPage({ store }) {
+  const lastOrder = store.getState().lastOrder;
 
-export function renderOrderSuccessPage() {
+  if (!lastOrder?.orderNumber) {
+    navigateTo("/");
+    return createPageShell({
+      title: "Перенаправление",
+      description: "Страница доступна после оформления заказа."
+    });
+  }
+
   const page = createPageShell({
     title: "Заказ подтвержден",
     description: "Мы отправили письмо с деталями заказа на ваш email."
@@ -14,9 +21,13 @@ export function renderOrderSuccessPage() {
 
   const orderId = document.createElement("p");
   orderId.className = "order-id";
-  orderId.textContent = `Номер заказа: ${generateOrderId()}`;
+  orderId.textContent = `Номер заказа: ${lastOrder.orderNumber}`;
 
-  const buttons = document.createElement("div");
+  const summary = document.createElement("p");
+  summary.className = "order-success-summary";
+  summary.textContent = `Сумма: ${formatCurrency(lastOrder.total)} · ${lastOrder.createdAt}`;
+
+  const buttons = document.createElement('div');
   buttons.className = "actions-row";
   buttons.append(
     renderButton({
@@ -30,6 +41,6 @@ export function renderOrderSuccessPage() {
     })
   );
 
-  page.append(orderId, buttons);
+  page.append(orderId, summary, buttons);
   return page;
 }

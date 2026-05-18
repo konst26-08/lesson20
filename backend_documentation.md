@@ -1,6 +1,6 @@
 # Backend — документация
 
-REST API интернет-магазина (MVP): **Node.js**, **Express**, аутентификация **JWT**, данные каталога и пользователей в **in-memory** репозиториях. Схема **PostgreSQL** и миграции в репозитории есть отдельно (`db/migrations/`, `infra/`) — приложение при текущей реализации БД не подключает, но готово к этапу интеграции.
+REST API интернет-магазина (MVP): **Node.js**, **Express**, аутентификация **JWT**, данные каталога, пользователей и заказов в **PostgreSQL** (`pg`). Схема и миграции — `db/migrations/`, запуск БД — `infra/` (Docker).
 
 ---
 
@@ -41,9 +41,12 @@ src/server/
     authMiddleware.js      # JWT, requireAuth, requireRole
     errorMiddleware.js     # Централизованный errorHandler
     requestLogMiddleware.js
+  db/
+    pool.js
+    orderStatus.js
   repositories/
-    inMemoryProductsRepository.js
-    inMemoryUsersRepository.js
+    postgres/              # users, products, sports, orders
+    inMemory*.js           # только для unit-тестов (supertest)
   validation/
     authValidation.js
     productsValidation.js
@@ -63,8 +66,10 @@ src/server/
 
 ### Данные
 
-- **Товары и пользователи** хранятся в памяти процесса (репозитории). После перезапуска сервера состояние сбрасывается (кроме зашитого seed товаров).
-- **PostgreSQL**: SQL-схема и миграции — `db/migrations/`; запуск БД — `infra/docker-compose.yml` / `infra/docker-compose.postgres.yml` (см. **`ШАГ-2.md`**, **`ШАГ-3.md`**).
+- **PostgreSQL** — единственное хранилище при `npm run api:start` (пул `pg`, репозитории в `repositories/postgres/`).
+- Миграции `001`–`008` в `db/migrations/` (в т.ч. `006_auth_api_integration.sql`, `007`/`008` — тестовые товары по всем видам спорта).
+- **In-memory** репозитории остаются для **Vitest/supertest** без живой БД.
+- Запуск БД: `infra/docker-compose.yml` (см. **`ШАГ-2.md`**, **`ШАГ-3.md`**).
 
 ### Безопасность (кратко)
 
@@ -98,6 +103,7 @@ src/server/
 | `API_CORS_ORIGINS` | Список origin через запятую для фронта |
 | `LOG_LEVEL` | `error` \| `warn` \| `info` \| `debug` |
 | `LOG_HTTP_FORMAT` | Опционально: формат строки morgan |
+| `DATABASE_URL` | Строка подключения PostgreSQL (обязательно для API) |
 | `NODE_ENV` | `production` — скрывает детали 500 в ответе клиенту |
 
 ### Docker и VPS
@@ -171,7 +177,15 @@ npm install
 cp .env.example .env
 ```
 
-Заполните **`.env`**: обязательно **`JWT_SECRET`** (не короче 32 символов), **`API_PORT`**, при работе фронта на другом origin — **`API_CORS_ORIGINS`**.
+Заполните **`.env`**: **`DATABASE_URL`**, **`JWT_SECRET`** (не короче 32 символов), **`API_PORT`**, при работе фронта на другом origin — **`API_CORS_ORIGINS`**.
+
+Пример **`DATABASE_URL`** (пароль как в `infra/.env`):
+
+```env
+DATABASE_URL=postgresql://stepup_app:your_password@localhost:5432/stepup
+```
+
+Перед API поднимите PostgreSQL (`cd infra && docker compose up -d --build`). При **первом** запуске контейнера применяются миграции из `db/migrations/`. Если volume уже был создан без `006`/`007`, выполните их вручную через `psql -f`.
 
 ```bash
 npm run api:start
@@ -183,9 +197,7 @@ npm run api:start
 curl -s http://localhost:3001/api/health
 ```
 
-Ожидаемо: `{"status":"ok"}`. Дополнительно: `curl -s http://localhost:3001/api/products`.
-
-> Сейчас **Express** использует **in-memory** репозитории; ответы API **не читают** эту PostgreSQL автоматически. БД поднимается для схемы, миграций и будущей интеграции.
+Ожидаемо: `{"status":"ok","database":"connected"}`. Товары: `curl -s http://localhost:3001/api/products` (seed `007` / `008`: по одному товару на Бег, Зал, Фитнес, Повседневная).
 
 ### 4. Frontend (Vite, опционально)
 
@@ -332,4 +344,4 @@ curl -w "\nHTTP_CODE:%{http_code}\n" -X DELETE http://localhost:3001/api/product
 
 ## Версия документа
 
-Актуально для структуры репозитория с сервером в **`src/server/`** и тестами в **`src/server/*.test.js`**. При добавлении слоя PostgreSQL к Express обновите раздел «Данные» и примеры под реальные DSN и миграции.
+Актуально для структуры репозитория с сервером в **`src/server/`** и тестами в **`src/server/*.test.js`**. Обзор развёртывания и примеры curl — в корневом **`README.md`**.

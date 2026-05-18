@@ -22,7 +22,8 @@ const initialState = {
     },
     paymentMethod: "card"
   },
-  orders: []
+  orders: [],
+  lastOrder: null
 };
 
 export function createStore() {

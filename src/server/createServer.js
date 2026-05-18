@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { createInMemoryProductsRepository } from "./repositories/inMemoryProductsRepository.js";
 import { createInMemoryUsersRepository } from "./repositories/inMemoryUsersRepository.js";
+import { createInMemoryOrdersRepository } from "./repositories/inMemoryOrdersRepository.js";
 import {
   validateCreateProduct,
   validateUpdateProduct
@@ -12,6 +13,10 @@ import {
   validateLoginPayload,
   validateRegisterPayload
 } from "./validation/authValidation.js";
+import {
+  normalizeCreateOrderPayload,
+  validateCreateOrderPayload
+} from "./validation/ordersValidation.js";
 import { requireAuth, requireRole } from "./middleware/authMiddleware.js";
 import { errorHandler } from "./middleware/errorMiddleware.js";
 import { createRequestLogger } from "./middleware/requestLogMiddleware.js";
@@ -26,7 +31,9 @@ import {
 
 const defaultProducts = [
   { id: 1, name: "Racer Pro", price: 10990, sport: "running", brand: "StepUp", isActive: true },
-  { id: 2, name: "Gym Flex", price: 8990, sport: "gym", brand: "Bold Sport", isActive: true }
+  { id: 2, name: "Gym Flex", price: 8990, sport: "gym", brand: "Bold Sport", isActive: true },
+  { id: 3, name: "Fit Core Pro", price: 9490, sport: "fitness", brand: "StepUp", isActive: true },
+  { id: 4, name: "City Walk Lite", price: 7990, sport: "casual", brand: "StepUp", isActive: true }
 ];
 
 const sportsCatalog = [
@@ -36,9 +43,43 @@ const sportsCatalog = [
   { id: "casual", label: "Повседневная" }
 ];
 
+const defaultOrders = [
+  {
+    id: 1,
+    orderNumber: "SU-120001",
+    userId: 1,
+    createdAt: "2026-04-19",
+    status: "Передан в доставку",
+    total: 12990,
+    trackingNumber: "RU123456789",
+    items: [{ productName: "Racer Pro (42)", quantity: 1, unitPrice: 10990 }]
+  },
+  {
+    id: 2,
+    orderNumber: "SU-120002",
+    userId: 1,
+    createdAt: "2026-04-16",
+    status: "Оплачен",
+    total: 8990,
+    trackingNumber: null,
+    items: [{ productName: "Gym Flex (40)", quantity: 1, unitPrice: 8990 }]
+  }
+];
+
+function createDefaultSportsRepository() {
+  return {
+    list: async () => sportsCatalog
+  };
+}
+
 function toIntId(rawId) {
   const parsed = Number.parseInt(rawId, 10);
   return Number.isNaN(parsed) ? null : parsed;
+}
+
+function generateOrderNumber() {
+  const suffix = String(Math.floor(100000 + Math.random() * 900000));
+  return `SU-${suffix}`;
 }
 
 function createCorsOptions(corsOrigins) {
@@ -60,9 +101,12 @@ function createCorsOptions(corsOrigins) {
 export function createServer({
   repository = createInMemoryProductsRepository(defaultProducts),
   usersRepository = createInMemoryUsersRepository(),
+  ordersRepository = createInMemoryOrdersRepository(defaultOrders),
+  sportsRepository = createDefaultSportsRepository(),
   jwtSecret = "dev_jwt_secret_dev_jwt_secret_12345",
   jwtExpiresIn = "1d",
-  corsOrigins = []
+  corsOrigins = [],
+  healthCheck = null
 } = {}) {
   const app = express();
   const authRequired = requireAuth({ jwtSecret, usersRepository });
@@ -71,13 +115,23 @@ export function createServer({
   app.use(cors(createCorsOptions(corsOrigins)));
   app.use(express.json());
 
-  app.get("/api/health", (_request, response) => {
-    response.status(200).json({ status: "ok" });
-  });
+  app.get(
+    "/api/health",
+    asyncHandler(async (_request, response, next) => {
+      if (healthCheck) {
+        await healthCheck();
+      }
+      response.status(200).json({ status: "ok", database: healthCheck ? "connected" : "not_configured" });
+    })
+  );
 
-  app.get("/api/sports", (_request, response) => {
-    response.status(200).json({ data: sportsCatalog });
-  });
+  app.get(
+    "/api/sports",
+    asyncHandler(async (_request, response) => {
+      const data = await sportsRepository.list();
+      response.status(200).json({ data });
+    })
+  );
 
   app.post(
     "/api/auth/register",
@@ -88,13 +142,13 @@ export function createServer({
       }
 
       const normalizedEmail = request.body.email.trim().toLowerCase();
-      const existingUser = usersRepository.findByEmail(normalizedEmail);
+      const existingUser = await usersRepository.findByEmail(normalizedEmail);
       if (existingUser) {
         return next(new ConflictError("User with this email already exists."));
       }
 
       const passwordHash = await bcrypt.hash(request.body.password, 10);
-      const createdUser = usersRepository.create({
+      const createdUser = await usersRepository.create({
         email: normalizedEmail,
         passwordHash,
         role: "user"
@@ -128,7 +182,7 @@ export function createServer({
       }
 
       const normalizedEmail = request.body.email.trim().toLowerCase();
-      const user = usersRepository.findByEmail(normalizedEmail);
+      const user = await usersRepository.findByEmail(normalizedEmail);
       if (!user) {
         return next(new UnauthorizedError("Invalid email or password."));
       }
@@ -157,77 +211,155 @@ export function createServer({
     })
   );
 
-  app.get("/api/auth/me", authRequired, (request, response) => {
-    const user = usersRepository.findById(request.auth.userId);
-    return response.status(200).json({
-      data: {
-        id: user.id,
-        email: user.email,
-        role: user.role
+  app.get(
+    "/api/auth/me",
+    authRequired,
+    asyncHandler(async (request, response) => {
+      const user = await usersRepository.findById(request.auth.userId);
+      return response.status(200).json({
+        data: {
+          id: user.id,
+          email: user.email,
+          role: user.role
+        }
+      });
+    })
+  );
+
+  app.get(
+    "/api/products",
+    asyncHandler(async (_request, response) => {
+      const data = await repository.list();
+      response.status(200).json({ data });
+    })
+  );
+
+  app.get(
+    "/api/products/:id",
+    asyncHandler(async (request, response, next) => {
+      const id = toIntId(request.params.id);
+      if (id === null) {
+        return next(new BadRequestError("Invalid product id."));
       }
-    });
-  });
 
-  app.get("/api/products", (_request, response) => {
-    response.status(200).json({ data: repository.list() });
-  });
+      const product = await repository.findById(id);
+      if (!product) {
+        return next(new NotFoundError("Product not found."));
+      }
 
-  app.get("/api/products/:id", (request, response, next) => {
-    const id = toIntId(request.params.id);
-    if (id === null) {
-      return next(new BadRequestError("Invalid product id."));
-    }
+      return response.status(200).json({ data: product });
+    })
+  );
 
-    const product = repository.findById(id);
-    if (!product) {
-      return next(new NotFoundError("Product not found."));
-    }
+  app.post(
+    "/api/products",
+    authRequired,
+    requireRole("admin"),
+    asyncHandler(async (request, response, next) => {
+      const errors = validateCreateProduct(request.body);
+      if (errors.length > 0) {
+        return next(new ValidationError(errors));
+      }
 
-    return response.status(200).json({ data: product });
-  });
+      const created = await repository.create(request.body);
+      if (!created) {
+        return next(new BadRequestError("Sport or brand not found for product."));
+      }
+      return response.status(201).json({ data: created });
+    })
+  );
 
-  app.post("/api/products", authRequired, requireRole("admin"), (request, response, next) => {
-    const errors = validateCreateProduct(request.body);
-    if (errors.length > 0) {
-      return next(new ValidationError(errors));
-    }
+  app.put(
+    "/api/products/:id",
+    authRequired,
+    requireRole("admin"),
+    asyncHandler(async (request, response, next) => {
+      const id = toIntId(request.params.id);
+      if (id === null) {
+        return next(new BadRequestError("Invalid product id."));
+      }
 
-    const created = repository.create(request.body);
-    return response.status(201).json({ data: created });
-  });
+      const errors = validateUpdateProduct(request.body ?? {});
+      if (errors.length > 0) {
+        return next(new ValidationError(errors));
+      }
 
-  app.put("/api/products/:id", authRequired, requireRole("admin"), (request, response, next) => {
-    const id = toIntId(request.params.id);
-    if (id === null) {
-      return next(new BadRequestError("Invalid product id."));
-    }
+      const updated = await repository.update(id, request.body);
+      if (!updated) {
+        return next(new NotFoundError("Product not found."));
+      }
 
-    const errors = validateUpdateProduct(request.body ?? {});
-    if (errors.length > 0) {
-      return next(new ValidationError(errors));
-    }
+      return response.status(200).json({ data: updated });
+    })
+  );
 
-    const updated = repository.update(id, request.body);
-    if (!updated) {
-      return next(new NotFoundError("Product not found."));
-    }
+  app.delete(
+    "/api/products/:id",
+    authRequired,
+    requireRole("admin"),
+    asyncHandler(async (request, response, next) => {
+      const id = toIntId(request.params.id);
+      if (id === null) {
+        return next(new BadRequestError("Invalid product id."));
+      }
 
-    return response.status(200).json({ data: updated });
-  });
+      const removed = await repository.remove(id);
+      if (!removed) {
+        return next(new NotFoundError("Product not found."));
+      }
 
-  app.delete("/api/products/:id", authRequired, requireRole("admin"), (request, response, next) => {
-    const id = toIntId(request.params.id);
-    if (id === null) {
-      return next(new BadRequestError("Invalid product id."));
-    }
+      return response.status(204).send();
+    })
+  );
 
-    const removed = repository.remove(id);
-    if (!removed) {
-      return next(new NotFoundError("Product not found."));
-    }
+  app.get(
+    "/api/orders",
+    authRequired,
+    asyncHandler(async (request, response) => {
+      const orders = await ordersRepository.listByUserId(request.auth.userId);
+      return response.status(200).json({ data: orders });
+    })
+  );
 
-    return response.status(204).send();
-  });
+  app.post(
+    "/api/orders",
+    authRequired,
+    asyncHandler(async (request, response, next) => {
+      const errors = validateCreateOrderPayload(request.body);
+      if (errors.length > 0) {
+        return next(new ValidationError(errors));
+      }
+
+      const orderPayload = normalizeCreateOrderPayload(request.body);
+
+      const created = await ordersRepository.create({
+        orderNumber: generateOrderNumber(),
+        userId: request.auth.userId,
+        status: "Оплачен",
+        items: orderPayload.items,
+        contacts: orderPayload.contacts,
+        address: orderPayload.address
+      });
+
+      return response.status(201).json({ data: created });
+    })
+  );
+
+  app.get(
+    "/api/orders/:orderNumber",
+    authRequired,
+    asyncHandler(async (request, response, next) => {
+      const order = await ordersRepository.findByOrderNumber(
+        request.params.orderNumber,
+        request.auth.userId
+      );
+      if (!order) {
+        return next(new NotFoundError("Order not found."));
+      }
+
+      return response.status(200).json({ data: order });
+    })
+  );
 
   app.use((_request, _response, next) => {
     next(new NotFoundError("Route not found."));

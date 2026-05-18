@@ -168,3 +168,99 @@ describe("REST API /api/sports", () => {
     expect(response.body.data.some((item) => item.id === "running")).toBe(true);
   });
 });
+
+describe("REST API /api/orders", () => {
+  it("returns orders for authenticated user", async () => {
+    const app = await createAppWithAdmin();
+    const loginResponse = await request(app).post("/api/auth/login").send({
+      email: "admin@example.com",
+      password: "AdminPass123"
+    });
+    const token = loginResponse.body.data.token;
+
+    const response = await request(app)
+      .get("/api/orders")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toBe(200);
+    expect(Array.isArray(response.body.data)).toBe(true);
+    expect(response.body.data.length).toBeGreaterThan(0);
+    expect(response.body.data[0]).toMatchObject({
+      orderNumber: expect.any(String),
+      createdAt: expect.any(String),
+      status: expect.any(String),
+      total: expect.any(Number)
+    });
+  });
+
+  it("returns order details by order number", async () => {
+    const app = await createAppWithAdmin();
+    const loginResponse = await request(app).post("/api/auth/login").send({
+      email: "admin@example.com",
+      password: "AdminPass123"
+    });
+    const token = loginResponse.body.data.token;
+
+    const response = await request(app)
+      .get("/api/orders/SU-120001")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.orderNumber).toBe("SU-120001");
+    expect(response.body.data.items.length).toBeGreaterThan(0);
+  });
+
+  it("requires authentication", async () => {
+    const app = await createAppWithAdmin();
+
+    const response = await request(app).get("/api/orders");
+
+    expect(response.status).toBe(401);
+  });
+
+  it("creates order and returns it in list", async () => {
+    const app = await createAppWithAdmin();
+    const loginResponse = await request(app).post("/api/auth/login").send({
+      email: "admin@example.com",
+      password: "AdminPass123"
+    });
+    const token = loginResponse.body.data.token;
+
+    const createResponse = await request(app)
+      .post("/api/orders")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        items: [
+          {
+            productId: 1,
+            productName: "Racer Pro (42)",
+            quantity: 1,
+            unitPrice: 10990
+          }
+        ],
+        contacts: {
+          name: "Иван",
+          phone: "+79990000000",
+          email: "buyer@example.com"
+        },
+        address: {
+          city: "Москва",
+          street: "Ленина",
+          house: "10"
+        }
+      });
+
+    expect(createResponse.status).toBe(201);
+    expect(createResponse.body.data.orderNumber).toMatch(/^SU-/);
+    expect(createResponse.body.data.total).toBe(10990);
+
+    const listResponse = await request(app)
+      .get("/api/orders")
+      .set("Authorization", `Bearer ${token}`);
+
+    const createdNumber = createResponse.body.data.orderNumber;
+    expect(
+      listResponse.body.data.some((order) => order.orderNumber === createdNumber)
+    ).toBe(true);
+  });
+});
